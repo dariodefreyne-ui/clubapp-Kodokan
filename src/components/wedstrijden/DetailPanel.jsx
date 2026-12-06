@@ -5,11 +5,13 @@ import {
 } from 'firebase/firestore';
 import { db } from '../../firebase';
 import { updateMetAudit, zoekLedenOpNaam } from '../../services/firestoreService';
-import { berekenCategorie, catCodes, useCatRangorde, isVetCode } from '../../utils/categorieLogica';
+import { berekenCategorie, catCodes, useCatRangorde } from '../../utils/categorieLogica';
 import { jaarUitGeboortedatum, lidVeldenVoorInschrijving, lidWeergaveNaam } from '../../utils/ledenKoppeling';
 import { C, CATEGORIE_COLORS, PROVINCES, getCatColor } from './tokens';
-import { DoelgroepBadges, btnStyle, InfoRow, Field, formatDate, VeteranenSelector } from './SharedUI';
+import { DoelgroepBadges, btnStyle, InfoRow, Field, formatDate } from './SharedUI';
 import ResultatenTab from './ResultatenTab';
+import TornooiFormVelden from './TornooiFormVelden';
+import { veiligeUrl, urlLabel, weegTijdLabel, bouwTornooiData } from './wedstrijdVelden';
 import { useAuth } from '../../contexts/AuthContext';
 import { useConfirm } from '../../contexts/ConfirmContext';
 import { useLesgevers } from '../../contexts/LesgeversContext.jsx';
@@ -67,7 +69,7 @@ export default function DetailPanel({ event, inschrijvingenVoorEvent, allInschri
         : parseerDoelgroepArray(event.doelgroep),
     });
     setEditing(false);
-    setTab('judoka');
+    setTab(isLid ? 'info' : 'judoka');
     setJudokaSearch('');
     setNewJudoka({naam:'',geboortejaar:'',memberId:null});
     setLidSuggesties([]);
@@ -90,8 +92,7 @@ export default function DetailPanel({ event, inschrijvingenVoorEvent, allInschri
     setSaving(true);
     try {
       const {id, _judokaCount, ...data} = form;
-      const doelgroepStr = (form.doelgroepCodes || []).join('-');
-      const saveData = { ...data, doelgroep: doelgroepStr, doelgroepCodes: form.doelgroepCodes || [] };
+      const saveData = { ...data, ...bouwTornooiData(form) };
       await updateMetAudit(doc(db,'events',event.id), saveData);
       onUpdate && onUpdate({...event,...saveData});
 
@@ -543,20 +544,25 @@ export default function DetailPanel({ event, inschrijvingenVoorEvent, allInschri
                 {!isLid && <InfoRow label="Max deelnemers"     value={event.maxDln} />}
                 {!isLid && <InfoRow label="# Matten"           value={event.aantalMatten} />}
                 <InfoRow label="Opmerking"          value={event.opmerking} />
+                <InfoRow label="Contactpersoon"     value={event.contactpersoon} />
+                <InfoRow label="Website"            value={veiligeUrl(event.website) && (
+                  <a href={veiligeUrl(event.website)} target="_blank" rel="noopener noreferrer"
+                     style={{color:'var(--accent)',wordBreak:'break-all'}}>{urlLabel(veiligeUrl(event.website))}</a>
+                )} />
                 {/* Weeguren per categorie */}
-                {event.weeguren && Object.keys(event.weeguren).length > 0 && (() => {
+                {(Object.keys(event.weeguren || {}).length > 0 || Object.keys(event.weegurenTot || {}).length > 0) && (() => {
                   const weeguurCatsView = event.doelgroepCodes?.length > 0
                     ? event.doelgroepCodes
-                    : Object.keys(event.weeguren);
+                    : [...new Set([...Object.keys(event.weeguren || {}), ...Object.keys(event.weegurenTot || {})])];
                   return (
                     <div style={{marginTop:'10px'}}>
                       <div style={{fontSize:'11px',fontWeight:'700',color:'var(--text-secondary)',textTransform:'uppercase',letterSpacing:'0.6px',marginBottom:'6px'}}>Weeguren</div>
                       <div style={{display:'flex',flexWrap:'wrap',gap:'6px'}}>
-                        {alleCats.filter(cat => weeguurCatsView.includes(cat) && event.weeguren[cat]).map(cat => {
+                        {alleCats.filter(cat => weeguurCatsView.includes(cat) && weegTijdLabel(event.weeguren?.[cat], event.weegurenTot?.[cat])).map(cat => {
                           const cc = getCatColor(cat, configCache?.categorieen);
                           return (
                             <span key={cat} style={{background:cc.bg,color:cc.color,border:`1px solid ${cc.border}`,borderRadius:'8px',padding:'4px 10px',fontSize:'12px',fontWeight:'600'}}>
-                              {cat}: {event.weeguren[cat]}
+                              {cat}: {weegTijdLabel(event.weeguren?.[cat], event.weegurenTot?.[cat])}
                             </span>
                           );
                         })}
@@ -607,81 +613,12 @@ export default function DetailPanel({ event, inschrijvingenVoorEvent, allInschri
               </>
             ) : (
               <div style={{display:'flex',flexDirection:'column',gap:'14px'}}>
-                <Field label="Naam tornooi"><input style={inputStyle} value={form.naam||''} onChange={e=>f('naam',e.target.value)} /></Field>
-                <Field label="Datum"><input style={inputStyle} type="date" value={form.datum?form.datum.slice(0,10):''} onChange={e=>f('datum',e.target.value)} /></Field>
-                <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'10px'}}>
-                  <Field label="Startuur"><input style={inputStyle} value={form.startuur||''} onChange={e=>f('startuur',e.target.value)} placeholder="08:00" /></Field>
-                  <Field label="Einduur"> <input style={inputStyle} value={form.einduur||''}  onChange={e=>f('einduur',e.target.value)}  placeholder="17:00" /></Field>
-                </div>
-                <Field label="Doelgroep — categorieën">
-                  <div style={{display:'flex',flexWrap:'wrap',gap:'8px'}}>
-                    {alleCats.filter(code => !isVetCode(code)).map(code => {
-                      const cc = getCatColor(code, configCache?.categorieen);
-                      const checked = (form.doelgroepCodes || []).includes(code);
-                      return (
-                        <label key={code} style={{
-                          display:'flex',alignItems:'center',gap:'6px',cursor:'pointer',
-                          background: checked ? cc.bg : C.surface,
-                          border: `1px solid ${checked ? cc.border : C.border}`,
-                          borderRadius:'8px', padding:'6px 10px',
-                          color: checked ? cc.color : C.textSec, fontSize:'13px', fontWeight:'700',
-                          transition:'all 0.12s',
-                        }}>
-                          <input type="checkbox" style={{display:'none'}}
-                            checked={checked}
-                            onChange={e => {
-                              const prev = form.doelgroepCodes || [];
-                              f('doelgroepCodes', e.target.checked
-                                ? [...prev, code]
-                                : prev.filter(c => c !== code));
-                            }}
-                          />
-                          {code}
-                        </label>
-                      );
-                    })}
-                    <VeteranenSelector
-                      doelgroepCodes={form.doelgroepCodes || []}
-                      onChange={codes => f('doelgroepCodes', codes)}
-                    />
-                  </div>
-                </Field>
-                <Field label="Locatie">  <input style={inputStyle} value={form.locatie||''}  onChange={e=>f('locatie',e.target.value)} /></Field>
-                <Field label="Adres">    <input style={inputStyle} value={form.adres||''}    onChange={e=>f('adres',e.target.value)} /></Field>
-                <Field label="Organiserende club"><input style={inputStyle} value={form.club||''} onChange={e=>f('club',e.target.value)} /></Field>
-
-                <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'10px'}}>
-                  <Field label="Max deelnemers"><input style={inputStyle} value={form.maxDln||''}       onChange={e=>f('maxDln',e.target.value)} /></Field>
-                  <Field label="# Matten">      <input style={inputStyle} value={form.aantalMatten||''} onChange={e=>f('aantalMatten',e.target.value)} /></Field>
-                </div>
-                <Field label="Opmerking">
-                  <textarea
-                    style={{...inputStyle, minHeight:'70px', resize:'vertical'}}
-                    value={form.opmerking || ''}
-                    onChange={e => f('opmerking', e.target.value)}
-                    placeholder="Extra info, opmerkingen voor coaches of judoka's..."
-                  />
-                </Field>
-                {/* Weeguren per categorie — enkel geselecteerde cats */}
-                <div>
-                  <div style={{fontSize:'11px',fontWeight:'700',color:'var(--text-secondary)',textTransform:'uppercase',letterSpacing:'0.6px',marginBottom:'8px'}}>Weeguren per categorie</div>
-                  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(120px,1fr))',gap:'8px'}}>
-                    {(form.doelgroepCodes?.length > 0
-                      ? alleCats.filter(c => form.doelgroepCodes.includes(c))
-                      : alleCats
-                    ).map(cat => (
-                      <Field key={cat} label={cat}>
-                        <input
-                          style={inputStyle}
-                          type="time"
-                          value={(form.weeguren||{})[cat]||''}
-                          onChange={e => f('weeguren', {...(form.weeguren||{}), [cat]: e.target.value || undefined})}
-                          placeholder="--:--"
-                        />
-                      </Field>
-                    ))}
-                  </div>
-                </div>
+                <TornooiFormVelden
+                  form={form}
+                  onPatch={patch => setForm(prev => ({ ...prev, ...patch }))}
+                  alleCats={alleCats}
+                  configCache={configCache}
+                />
                 <div style={{display:'flex',gap:'8px'}}>
                   <button style={{...btnStyle('primary'),flex:1}} onClick={handleSave} disabled={saving}>{saving?'Opslaan...':'✓ Opslaan'}</button>
                   <button style={btnStyle('ghost')} onClick={()=>{setEditing(false);setForm({...event});}}>Annuleer</button>

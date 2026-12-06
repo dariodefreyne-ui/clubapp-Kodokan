@@ -7,50 +7,35 @@ import { C } from './tokens';
 import { addKalenderTrigger } from '../../services/firestoreService';
 import { huidigSeizoenStartJaar, seizoenBereikVanJaar } from '../trainingen/seizoenHelpers';
 import { samenvatResultaat } from './gewichtscategorieen';
+import { useCatRangorde } from '../../utils/categorieLogica';
+import {
+  celTekst, celLink, normDatum, normTijd, veiligeUrl, parseWeegHeader, weegHeader,
+  tornooiHeaders, tornooiBreedtes, tornooiNaarRij, tornooiVoorbeeldRij,
+} from './wedstrijdVelden';
 
 /**
  * Exporteert tornooien + inschrijvingen als één .xlsx met twee tabbladen.
  * @param {Array} events       - gefilterde events (of alle)
  * @param {Array} inschrijvingen - alle inschrijvingen van het seizoen
  * @param {string} seizoenLabel  - bv. "2025–2026"
+ * @param {string[]} cats        - categoriecodes voor de weeguur-kolommen (zelfde indeling als het template)
  */
-export async function exportWedstrijden(events, inschrijvingen, seizoenLabel = '') {
+export async function exportWedstrijden(events, inschrijvingen, seizoenLabel = '', cats = []) {
   const { Workbook } = await import('exceljs');
   const wb = new Workbook();
 
   // ── Tabblad 1: Tornooien ──
   const wsTornooien = wb.addWorksheet('Tornooien');
-  wsTornooien.columns = [
-    {width:12},{width:35},{width:18},{width:10},{width:10},{width:25},{width:35},
-    {width:20},{width:8},{width:8},{width:14},{width:10},{width:30},{width:14},
-  ];
+  wsTornooien.columns = [...tornooiBreedtes(cats), 14].map(width => ({ width }));
   const insByEvent = inschrijvingen.reduce((acc, i) => {
     if (!acc[i.eventId]) acc[i.eventId] = [];
     acc[i.eventId].push(i);
     return acc;
   }, {});
-  const tornooiRows = events.map(e => [
-    e.datum || '',
-    e.naam || '',
-    Array.isArray(e.doelgroepCodes) && e.doelgroepCodes.length > 0
-      ? e.doelgroepCodes.join('-')
-      : (e.doelgroep || ''),
-    e.startuur || '',
-    e.einduur || '',
-    e.locatie || '',
-    e.adres || '',
-    e.club || '',
-    e.clubnr || '',
-    e.provincie || '',
-    e.maxDln || '',
-    e.aantalMatten || '',
-    e.opmerking || '',
-    (insByEvent[e.id] || []).length,
-  ]);
+  // Zelfde kolommen als het template → een export kan rechtstreeks opnieuw geïmporteerd worden.
   wsTornooien.addRows([
-    ['Datum','Naam','Doelgroep','Startuur','Einduur','Locatie','Adres',
-     'Club','Clubnr','Provincie','Max deelnemers','# Matten','Opmerking','# Inschrijvingen'],
-    ...tornooiRows,
+    [...tornooiHeaders(cats), '# Inschrijvingen'],
+    ...events.map(e => [...tornooiNaarRij(e, cats), (insByEvent[e.id] || []).length]),
   ]);
 
   // ── Tabblad 2: Inschrijvingen ──
@@ -104,6 +89,7 @@ export async function exportWedstrijden(events, inschrijvingen, seizoenLabel = '
 }
 
 export default function ExcelImport({ onDone }) {
+  const cats = useCatRangorde();
   const [dragging, setDragging] = useState(false);
   const [status, setStatus]     = useState(null);
   // Laatste import-resultaat bijhouden voor kalender-trigger knop.
@@ -115,14 +101,20 @@ export default function ExcelImport({ onDone }) {
     const { Workbook } = await import('exceljs');
     const wb = new Workbook();
     const ws = wb.addWorksheet('Tornooien');
-    ws.columns = [
-      {width:12},{width:35},{width:18},{width:10},{width:10},
-      {width:10},{width:10},{width:25},{width:35},{width:8},
-      {width:20},{width:8},{width:30},
-    ];
-    ws.addRows([
-      ['Datum','Naam','Doelgroep','Startuur','Einduur','# matten','Max # dln','Locatie','Adres','Clubnr','Club','Provincie','Opmerking'],
-      ['21/03/2026','Mansio Cup','U11-U13','8:30','15:00','4','400','Sportschuur Wolvertem','Populierenlaan 20, 1861 Wolvertem','2138','JC Mansio','VBR','Voorbeeld opmerking'],
+    ws.columns = tornooiBreedtes(cats).map(width => ({ width }));
+    ws.addRows([tornooiHeaders(cats), tornooiVoorbeeldRij(cats)]);
+    ws.getRow(1).font = { bold: true };
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    ws.getCell('A2').numFmt = 'dd/mm/yyyy';
+    const uitleg = wb.addWorksheet('Uitleg');
+    uitleg.columns = [{ width: 110 }];
+    uitleg.addRows([
+      ['Enkel Datum en Naam zijn verplicht. Alle andere kolommen mogen leeg blijven.'],
+      ['Een lege cel laat bij herimport de bestaande waarde in de app ongemoeid.'],
+      ['Datum: dd/mm/jjjj of jjjj-mm-dd. Uren: hh:mm (bv. 08:30).'],
+      ['Weeguren: per categorie een kolom "Weeg <cat> van" en "Weeg <cat> tot".'],
+      ['Website: volledige link (https://…). Andere protocollen worden genegeerd.'],
+      ['Laat de kolomhoofden ongewijzigd en voeg nieuwe kolommen enkel achteraan toe.'],
     ]);
     const buffer = await wb.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -164,71 +156,138 @@ export default function ExcelImport({ onDone }) {
             colAdres=idx('adres'),colClubNr=idx('clubnr'),
             colClub=headers.findIndex((h,i)=>h==='club'&&i!==colClubNr),colProv=idx('provincie'),
             colOpmerking=idx('opmerking');
-      const dataRows = rows.slice(headerRow+1).filter(r=>r[colDatum]&&r[colNaam]);
-      const snap = await getDocs(query(collection(db,'events'), where('type','==','wedstrijd'))); // enkel wedstrijden nodig voor de duplicaatcontrole
-      const existing = snap.docs.map(d=>({id:d.id,...d.data()})).filter(e=>e.type==='wedstrijd');
-      const batch = writeBatch(db);
-      let added=0,updated=0;
-      const toegevoegdLijst=[], bijgewerktLijst=[];
-      for (const row of dataRows) {
-        const rawDate=row[colDatum];
-        let dateStr='';
-        if (rawDate instanceof Date) dateStr=rawDate.toISOString().slice(0,10);
-        else if (typeof rawDate==='string') dateStr=rawDate.slice(0,10);
-        const naam=String(row[colNaam]||'').trim();
-        const doelgroep=String(row[colDoel]||'').trim();
-        if (!naam) continue;
-        const data={
-          type:'wedstrijd',datum:dateStr,naam,doelgroep,
-          doelgroepCodes: doelgroep
-            ? doelgroep.split(/[-\/]/).map(s=>s.trim()).filter(Boolean)
-            : [],
-          startuur:    colStart>=0?String(row[colStart]||''):'',
-          einduur:     colEind>=0?String(row[colEind]||''):'',
-          aantalMatten:colMatten>=0?String(row[colMatten]||''):'',
-          maxDln:      colMax>=0?String(row[colMax]||''):'',
-          locatie:     colLocatie>=0?String(row[colLocatie]||''):'',
-          adres:       colAdres>=0?String(row[colAdres]||''):'',
-          clubnr:      colClubNr>=0?String(row[colClubNr]||''):'',
-          club:        colClub>=0?String(row[colClub]||''):'',
-          provincie:   colProv>=0?String(row[colProv]||''):'',
-          opmerking:   colOpmerking>=0?String(row[colOpmerking]||''):'',
-        };
-        const match=
-          existing.find(e=>e.datum===dateStr&&e.naam?.trim().toLowerCase()===naam.toLowerCase()&&e.doelgroep?.trim().toLowerCase()===doelgroep.toLowerCase())||
-          existing.find(e=>e.datum===dateStr&&e.naam?.trim().toLowerCase()===naam.toLowerCase())||
-          existing.find(e=>e.naam?.trim().toLowerCase()===naam.toLowerCase()&&e.doelgroep?.trim().toLowerCase()===doelgroep.toLowerCase());
-        if (match) {
-          batch.update(doc(db,'events',match.id),{...data,updatedAt:serverTimestamp()});
-          updated++;
-          bijgewerktLijst.push({ id: match.id, naam, datum: dateStr, doelgroep });
-        } else {
-          const newRef = doc(collection(db,'events'));
-          batch.set(newRef,{...data,createdAt:serverTimestamp()});
-          added++;
-          toegevoegdLijst.push({ id: newRef.id, naam, datum: dateStr, doelgroep });
-        }
-      }
-      await batch.commit();
+      // Nieuwe kolommen: exacte header-match (bestaande kolommen blijven tolerant,
+      // zodat de Judo Vlaanderen-kalender ongewijzigd blijft werken).
+      const colWebsite = headers.findIndex(h => h === 'website');
+      const colContact = headers.findIndex(h => h === 'contactpersoon');
+      const weegKolommen = headers
+        .map((h, i) => ({ i, p: parseWeegHeader(h, cats) }))
+        .filter(x => x.p);
+      const dataRows = rows.slice(headerRow+1)
+        .map((r, n) => ({ r, nr: headerRow + n + 2 }))
+        .filter(({ r }) => r[colDatum] && r[colNaam]);
+      const waarschuwingen = [];
 
-      // Detecteer verwijderde tornooien: existing events van dit seizoen die
-      // niet voorkomen in de geüploade Excel worden als verwijderd beschouwd.
-      // Seizoensbereik: september van het huidig startjaar t/m juni van het volgende jaar.
+      // Fase 1 — rijen inlezen en normaliseren (nog geen Firestore-toegang).
+      const geparsed = [];
+      for (const { r: row, nr } of dataRows) {
+        const dateStr = normDatum(row[colDatum]);
+        if (!dateStr) { waarschuwingen.push(`Rij ${nr}: datum niet herkend — rij overgeslagen`); continue; }
+        const naam = celTekst(row[colNaam]);
+        const doelgroep = colDoel>=0 ? celTekst(row[colDoel]) : '';
+        if (!naam) continue;
+
+        const tekst = col => col>=0 ? celTekst(row[col]) : '';
+        const tijd  = col => col>=0 ? (normTijd(row[col]) || celTekst(row[col])) : '';
+        const velden = {
+          startuur: tijd(colStart), einduur: tijd(colEind),
+          aantalMatten: tekst(colMatten), maxDln: tekst(colMax),
+          locatie: tekst(colLocatie), adres: tekst(colAdres),
+          clubnr: tekst(colClubNr), club: tekst(colClub), provincie: tekst(colProv),
+          opmerking: tekst(colOpmerking), contactpersoon: tekst(colContact),
+        };
+        const webRuw = colWebsite>=0 ? celLink(row[colWebsite]) : '';
+        if (webRuw) {
+          const web = veiligeUrl(webRuw);
+          if (web) velden.website = web;
+          else waarschuwingen.push(`Rij ${nr}: website ongeldig — genegeerd`);
+        }
+        const weeg = {}, weegTot = {};
+        for (const { i, p } of weegKolommen) {
+          const raw = row[i];
+          if (raw === '' || raw == null) continue;
+          const t = normTijd(raw);
+          if (!t) { waarschuwingen.push(`Rij ${nr}: ${weegHeader(p.cat, p.kant)} niet herkend (${celTekst(raw)})`); continue; }
+          (p.kant === 'van' ? weeg : weegTot)[p.cat] = t;
+        }
+        // Lege cel = bestaande waarde behouden → enkel ingevulde velden meegeven.
+        const data = { type:'wedstrijd', datum:dateStr, naam };
+        for (const [k, v] of Object.entries(velden)) if (v !== '') data[k] = v;
+        if (doelgroep) {
+          data.doelgroep = doelgroep;
+          data.doelgroepCodes = doelgroep.split(/[-\/]/).map(x=>x.trim()).filter(Boolean);
+        }
+        geparsed.push({ nr, dateStr, naam, doelgroep, data, weeg, weegTot });
+      }
+      if (geparsed.length === 0) {
+        setStatus({ error: 'Geen geldige rijen gevonden (controleer datum en naam).' });
+        return;
+      }
+
+      // Fase 2 — enkel de relevante periode ophalen i.p.v. alle wedstrijden ooit.
+      // Bereik = huidig seizoen (voor de "niet meer in Excel"-controle) uitgebreid met het
+      // bereik van de Excel zelf. Gebruikt de bestaande index events(type, datum).
       const nu = new Date();
       const seizoenStartJaar = nu.getMonth() >= 8 ? nu.getFullYear() : nu.getFullYear() - 1;
       const seizoenStart = `${seizoenStartJaar}-09-01`;
       const seizoenEinde = `${seizoenStartJaar + 1}-06-30`;
+      const datums = geparsed.map(g => g.dateStr).sort();
+      const van = datums[0] < seizoenStart ? datums[0] : seizoenStart;
+      const tot = datums[datums.length - 1] > seizoenEinde ? datums[datums.length - 1] : seizoenEinde;
+      const snap = await getDocs(query(
+        collection(db,'events'),
+        where('type','==','wedstrijd'), where('datum','>=',van), where('datum','<=',tot),
+      ));
+      const bestaand = snap.docs.map(d=>({id:d.id,...d.data()}));
 
-      const gematchteIds = new Set([
-        ...bijgewerktLijst.map(e => e.id),
-      ]);
-      const verwijderdLijst = existing.filter(e => {
+      // Fase 3 — rijen koppelen aan bestaande tornooien en samenvoegen tot één write per tornooi.
+      // Dubbele rijen in dezelfde Excel worden samengevoegd i.p.v. dubbel aangemaakt.
+      const norm = v => String(v||'').trim().toLowerCase();
+      const werk = new Map();          // docId → { id, ref, nieuw, nr, basis, data, naam, datum, doelgroep }
+      const nieuweInImport = [];       // tornooien die tijdens deze import aangemaakt worden
+      for (const g of geparsed) {
+        // Binnen dezelfde import enkel strikt matchen (datum + naam + doelgroep), zodat twee
+        // verschillende doelgroepen met dezelfde naam en datum twee tornooien blijven.
+        let match = [...bestaand, ...nieuweInImport].find(e =>
+          e.datum===g.dateStr && norm(e.naam)===norm(g.naam) && norm(e.doelgroep)===norm(g.doelgroep));
+        if (!match) {
+          match = bestaand.find(e => e.datum===g.dateStr && norm(e.naam)===norm(g.naam))
+               || bestaand.find(e => norm(e.naam)===norm(g.naam) && norm(e.doelgroep)===norm(g.doelgroep));
+        }
+        let doel = match ? werk.get(match.id) : null;
+        if (doel) {
+          waarschuwingen.push(`Rij ${g.nr}: zelfde tornooi als rij ${doel.nr} — samengevoegd`);
+        } else if (match) {
+          doel = { id: match.id, ref: doc(db,'events',match.id), nieuw:false, nr:g.nr, basis:match, data:{} };
+          werk.set(match.id, doel);
+        } else {
+          const ref = doc(collection(db,'events'));
+          doel = { id: ref.id, ref, nieuw:true, nr:g.nr, basis:{}, data:{ doelgroep:'', doelgroepCodes:[] } };
+          werk.set(ref.id, doel);
+          nieuweInImport.push({ id: ref.id, datum: g.dateStr, naam: g.naam, doelgroep: g.doelgroep });
+        }
+        Object.assign(doel.data, g.data);
+        // Weeguren per categorie samenvoegen (andere categorieën blijven staan).
+        if (Object.keys(g.weeg).length)    doel.data.weeguren    = { ...(doel.data.weeguren    ?? doel.basis.weeguren    ?? {}), ...g.weeg };
+        if (Object.keys(g.weegTot).length) doel.data.weegurenTot = { ...(doel.data.weegurenTot ?? doel.basis.weegurenTot ?? {}), ...g.weegTot };
+        doel.naam = g.naam; doel.datum = g.dateStr; doel.doelgroep = g.doelgroep;
+      }
+
+      // Fase 4 — wegschrijven (batches van max. 450; Firestore-limiet is 500).
+      const ops = [...werk.values()];
+      for (let i = 0; i < ops.length; i += 450) {
+        const batch = writeBatch(db);
+        for (const o of ops.slice(i, i + 450)) {
+          if (o.nieuw) batch.set(o.ref, { ...o.data, createdAt: serverTimestamp() });
+          else batch.update(o.ref, { ...o.data, updatedAt: serverTimestamp() });
+        }
+        await batch.commit();
+      }
+      const lijstItem = o => ({ id: o.id, naam: o.naam, datum: o.datum, doelgroep: o.doelgroep });
+      const toegevoegdLijst = ops.filter(o => o.nieuw).map(lijstItem);
+      const bijgewerktLijst = ops.filter(o => !o.nieuw).map(lijstItem);
+      const added = toegevoegdLijst.length, updated = bijgewerktLijst.length;
+
+      // Verwijderde tornooien: bestaande tornooien van het huidige seizoen die niet
+      // in de Excel voorkomen (enkel een melding, er wordt niets verwijderd).
+      const gematchteIds = new Set(bijgewerktLijst.map(e => e.id));
+      const verwijderdLijst = bestaand.filter(e => {
         if (!e.datum) return false;
         if (e.datum < seizoenStart || e.datum > seizoenEinde) return false; // buiten seizoen
-        return !gematchteIds.has(e.id); // niet bijgewerkt = niet in Excel
+        return !gematchteIds.has(e.id);
       }).map(e => ({ id: e.id, naam: e.naam || '', datum: e.datum || '', doelgroep: e.doelgroep || '' }));
 
-      setStatus({added, updated, verwijderd: verwijderdLijst.length, total: dataRows.length});
+      setStatus({added, updated, verwijderd: verwijderdLijst.length, total: dataRows.length, waarschuwingen});
       setImportResult({ toegevoegd: toegevoegdLijst, bijgewerkt: bijgewerktLijst, verwijderd: verwijderdLijst });
       setKalenderStatus(null);
       onDone&&onDone();
@@ -252,6 +311,13 @@ export default function ExcelImport({ onDone }) {
             ? `❌ ${status.error}`
             : `✓ Import klaar — ${status.added} nieuw, ${status.updated} bijgewerkt${status.verwijderd > 0 ? `, ${status.verwijderd} niet meer in Excel` : ''} (van ${status.total} rijen)`
           }
+        </div>
+      )}
+      {status?.waarschuwingen?.length > 0 && (
+        <div style={{marginTop:'8px',padding:'10px 14px',borderRadius:'8px',background:'rgba(245,158,11,0.1)',border:'1px solid rgba(245,158,11,0.4)',fontSize:'12px',color:'var(--text-secondary)'}}>
+          <div style={{fontWeight:'600',marginBottom:'4px'}}>⚠️ {status.waarschuwingen.length} aandachtspunt(en)</div>
+          {status.waarschuwingen.slice(0,5).map((w,i)=><div key={i}>{w}</div>)}
+          {status.waarschuwingen.length > 5 && <div>… en {status.waarschuwingen.length - 5} meer</div>}
         </div>
       )}
       {importResult && !status?.error && (
