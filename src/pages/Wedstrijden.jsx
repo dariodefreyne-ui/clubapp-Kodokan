@@ -9,7 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { CLUB_NAAM_KORT } from '../config/appConfig';
 import { C, MONTHS_NL, PROVINCES, getCatColor } from '../components/wedstrijden/tokens';
 import { cardStyle, buttonStyle, badgeStyle, tabBarStyle, tabButtonStyle } from '../styles/tokens';
-import { Section, MonthDivider, Field, btnStyle, isUpcoming, VeteranenSelector } from '../components/wedstrijden/SharedUI';
+import { Section, MonthDivider, btnStyle, isUpcoming } from '../components/wedstrijden/SharedUI';
 import { useCatRangorde, berekenCategorie, isVetCode } from '../utils/categorieLogica';
 import { getMemberById } from '../services/firestoreService';
 import JudokaTab from '../components/wedstrijden/JudokaTab';
@@ -19,6 +19,8 @@ import WedstrijdDetailPanel from '../components/details/WedstrijdDetailPanel';
 import { useToast } from '../components/ui/Toast';
 import ExcelImport, { exportWedstrijden } from '../components/wedstrijden/ExcelImport';
 import MailImport from '../components/wedstrijden/MailImport';
+import TornooiFormVelden from '../components/wedstrijden/TornooiFormVelden';
+import { leegTornooiForm, bouwTornooiData } from '../components/wedstrijden/wedstrijdVelden';
 import { addKalenderTrigger } from '../services/firestoreService';
 import { naamSleutel } from '../utils/ledenKoppeling';
 import {
@@ -71,10 +73,7 @@ export default function Wedstrijden() {
   const [filterDropdownOpen, setFilterDropdownOpen] = useState(false);
   const [kalenderMeldingStatus, setKalenderMeldingStatus] = useState(null); // null | 'bezig' | 'ok' | 'fout'
   const filterDropdownRef = useRef(null);
-  const [newForm,          setNewForm]         = useState({
-    naam:'', datum:'', startuur:'', einduur:'',
-    doelgroepCodes:[], locatie:'', adres:'', club:'', opmerking:'',
-  });
+  const [newForm,          setNewForm]         = useState(leegTornooiForm);
   const [creating,         setCreating]        = useState(false);
   const [creatieFout,      setCreatieFout]     = useState('');
   const [seizoenStartJaar, setSeizoenStartJaar]= useState(huidigSeizoenStartJaar());
@@ -250,16 +249,11 @@ export default function Wedstrijden() {
     setCreating(true);
     setCreatieFout('');
     try {
-      const doelgroepStr = (newForm.doelgroepCodes || []).join('-');
-      const ref = await addDoc(collection(db, 'events'), {
-        ...newForm,
-        doelgroep: doelgroepStr,
-        type: 'wedstrijd',
-        createdAt: serverTimestamp(),
-      });
+      const nieuw = { ...newForm, ...bouwTornooiData(newForm), type: 'wedstrijd' };
+      const ref = await addDoc(collection(db, 'events'), { ...nieuw, createdAt: serverTimestamp() });
       setShowNewForm(false);
-      setNewForm({ naam:'', datum:'', startuur:'', einduur:'', doelgroepCodes:[], locatie:'', adres:'', club:'', opmerking:'' });
-      setSelected({ id: ref.id, ...newForm, doelgroep: doelgroepStr, type: 'wedstrijd' });
+      setNewForm(leegTornooiForm());
+      setSelected({ id: ref.id, ...nieuw });
       await laadEvents();
     } catch (e) { console.error(e); setCreatieFout(`Aanmaken mislukt: ${e.message}`); }
     setCreating(false);
@@ -329,7 +323,7 @@ export default function Wedstrijden() {
                     ['+ Nieuw tornooi',    () => { setShowNewForm(s=>!s); setShowImport(false); setShowMailImport(false); setShowActiesMenu(false); }],
                     ['📊 Excel importeren', () => { setShowImport(s=>!s); setShowMailImport(false); setShowActiesMenu(false); }],
                     ['📧 Mail importeren',  () => { setShowMailImport(s=>!s); setShowImport(false); setShowActiesMenu(false); }],
-                    ['📥 Exporteren (.xlsx)', () => { exportWedstrijden(events, inschrijvingen, seizoenLabel); setShowActiesMenu(false); }],
+                    ['📥 Exporteren (.xlsx)', () => { exportWedstrijden(events, inschrijvingen, seizoenLabel, alleCats); setShowActiesMenu(false); }],
                     ['🔄 Vernieuwen',       () => { laadEvents(); setShowActiesMenu(false); }],
                   ].map(([lbl, fn], idx, arr) => (
                     <button
@@ -412,74 +406,13 @@ export default function Wedstrijden() {
         <div style={{background:C.card,border:`1px solid ${C.border}`,borderRadius:'12px',padding:'16px',marginBottom:'16px',animation:'fadeIn 0.2s ease'}}>
           <div style={{fontWeight:'700',fontSize:'13px',marginBottom:'12px'}}>Nieuw tornooi</div>
           <div style={{display:'flex',flexDirection:'column',gap:'12px'}}>
-            <Field label="Naam tornooi *">
-              <input style={{...inputStyle,width:'100%'}} placeholder="bv. Mansio Cup"
-                value={newForm.naam} onChange={e=>setNewForm(p=>({...p,naam:e.target.value}))} />
-            </Field>
-            <Field label="Datum *">
-              <input style={{...inputStyle,width:'100%'}} type="date"
-                value={newForm.datum} onChange={e=>setNewForm(p=>({...p,datum:e.target.value}))} />
-            </Field>
-            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:'10px'}}>
-              <Field label="Startuur">
-                <input style={{...inputStyle,width:'100%'}} placeholder="08:00"
-                  value={newForm.startuur} onChange={e=>setNewForm(p=>({...p,startuur:e.target.value}))} />
-              </Field>
-              <Field label="Einduur">
-                <input style={{...inputStyle,width:'100%'}} placeholder="17:00"
-                  value={newForm.einduur} onChange={e=>setNewForm(p=>({...p,einduur:e.target.value}))} />
-              </Field>
-            </div>
-            <Field label="Doelgroep — categorieën">
-              <div style={{display:'flex',flexWrap:'wrap',gap:'8px'}}>
-                {alleCats.filter(code => !isVetCode(code)).map(code => {
-                  const cc = getCatColor(code, configCache?.categorieen);
-                  const checked = (newForm.doelgroepCodes || []).includes(code);
-                  return (
-                    <label key={code} style={{
-                      display:'flex',alignItems:'center',gap:'6px',cursor:'pointer',
-                      background: checked ? cc.bg : C.surface,
-                      border: `1px solid ${checked ? cc.border : C.border}`,
-                      borderRadius:'8px', padding:'6px 10px',
-                      color: checked ? cc.color : C.textSec, fontSize:'13px', fontWeight:'700',
-                      transition:'all 0.12s',
-                    }}>
-                      <input type="checkbox" style={{display:'none'}} checked={checked}
-                        onChange={e => {
-                          const prev = newForm.doelgroepCodes || [];
-                          setNewForm(p => ({...p, doelgroepCodes: e.target.checked
-                            ? [...prev, code]
-                            : prev.filter(c => c !== code)
-                          }));
-                        }}
-                      />
-                      {code}
-                    </label>
-                  );
-                })}
-                <VeteranenSelector
-                  doelgroepCodes={newForm.doelgroepCodes || []}
-                  onChange={codes => setNewForm(p => ({ ...p, doelgroepCodes: codes }))}
-                />
-              </div>
-            </Field>
-            <Field label="Locatie">
-              <input style={{...inputStyle,width:'100%'}} placeholder="Sporthal…"
-                value={newForm.locatie} onChange={e=>setNewForm(p=>({...p,locatie:e.target.value}))} />
-            </Field>
-            <Field label="Adres">
-              <input style={{...inputStyle,width:'100%'}} placeholder="Straat 1, 1000 Stad"
-                value={newForm.adres} onChange={e=>setNewForm(p=>({...p,adres:e.target.value}))} />
-            </Field>
-            <Field label="Organiserende club">
-              <input style={{...inputStyle,width:'100%'}} placeholder="bv. JC Mansio"
-                value={newForm.club} onChange={e=>setNewForm(p=>({...p,club:e.target.value}))} />
-            </Field>
-            <Field label="Opmerking">
-              <textarea style={{...inputStyle,width:'100%',minHeight:'60px',resize:'vertical'}}
-                placeholder="Extra info voor coaches of judoka's…"
-                value={newForm.opmerking} onChange={e=>setNewForm(p=>({...p,opmerking:e.target.value}))} />
-            </Field>
+            <TornooiFormVelden
+              form={newForm}
+              onPatch={patch => setNewForm(p => ({ ...p, ...patch }))}
+              alleCats={alleCats}
+              configCache={configCache}
+              verplicht
+            />
           </div>
           {creatieFout && <div style={{color:'var(--danger)',fontSize:'13px',marginTop:'10px'}}>{creatieFout}</div>}
           <div style={{display:'flex',gap:'8px',marginTop:'14px'}}>
