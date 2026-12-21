@@ -5,6 +5,7 @@ import { db } from '../../firebase';
 import { updateMetAudit } from '../../services/firestoreService';
 import { C } from './tokens';
 import { vandaagISO } from './seizoenHelpers';
+import { bepaalTrainingStatus, magLesgevers } from './trainingStatus';
 
 import { stuurPushTrigger, PUSH_TYPES } from '../../services/pushService';
 import { useAuth } from '../../contexts/AuthContext';
@@ -74,6 +75,14 @@ function LesgeversPanel({ training, profiel, isBeheerder, lesgeversLijst }) {
   const naamVanId = (id) => lesgeversLijst.find(l => l.id === id)?.naam ?? id;
 
   const beschikbareToevoegen = lesgeversLijst.filter(l => !lesgevers.includes(l.id));
+
+  if (!magLesgevers(bepaalTrainingStatus(training))) {
+    return (
+      <div style={{ fontSize: '13px', color: C.textMuted, fontStyle: 'italic', marginBottom: '12px' }}>
+        Geen lesgevers: deze training gaat niet (apart) door.
+      </div>
+    );
+  }
 
   return (
     <div style={{ background: '#0D1B2A', border: `1px solid ${C.borderSoft}`, borderRadius: '10px', padding: '12px', marginBottom: '12px' }}>

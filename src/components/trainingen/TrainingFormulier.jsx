@@ -16,6 +16,7 @@ import {
   STATUS_EMOJI,
   bepaalTrainingStatus,
 } from './trainingStatus';
+import { magLesgevers } from './trainingStatus';
 
 import { stuurPushTrigger, PUSH_TYPES } from '../../services/pushService';
 import { useConfirm } from '../../contexts/ConfirmContext';
@@ -173,7 +174,8 @@ function TrainingFormulier({ groepId, datum, trainingsData, technieken, lesgever
 
       const effectieveSamenvoeging = status === TRAINING_STATUS.SAMENGEVOEGD ? (samengevoegdMet.length ? samengevoegdMet : null) : null;
       const payload = {
-        groepId, datum: gekozenDatum, opmerking, lesgevers,
+        groepId, datum: gekozenDatum, opmerking,
+        lesgevers: magLesgevers(status) ? lesgevers : [],
         seizoen: bepaalSeizoen(gekozenDatum),
         duurMinuten: duurInt,
         duurOverschreven,
@@ -346,29 +348,37 @@ function TrainingFormulier({ groepId, datum, trainingsData, technieken, lesgever
           style={{ width: '100%', padding: '10px 12px', background: C.bg, border: `1px solid ${C.borderSoft}`, borderRadius: '8px', color: C.textPrimary, fontSize: '14px', marginBottom: '18px', boxSizing: 'border-box' }}
         />
 
-        {/* Lesgevers */}
-        <label style={{ display: 'block', fontSize: '12px', color: C.textMuted, marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Lesgevers</label>
-        <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-          <select value="" onChange={e => { if (e.target.value) setLesgevers(prev => [...new Set([...prev, e.target.value])]); }}
-            style={{ flex: 1, padding: '8px 10px', background: C.bg, border: `1px solid ${C.borderSoft}`, borderRadius: '6px', color: C.textPrimary, fontSize: '13px' }}>
-            <option value="">— Voeg lesgever toe —</option>
-            {lesgeversLijst.filter(l => !lesgevers.includes(l.id)).map(l => (
-              <option key={l.id} value={l.id}>{l.naam}</option>
-            ))}
-          </select>
-        </div>
-        {lesgevers.length > 0 && (
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '14px' }}>
-            {lesgevers.map(id => {
-              const naam = lesgeversLijst.find(l => l.id === id)?.naam ?? id;
-              return (
-                <span key={id} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', padding: '3px 10px', borderRadius: '999px', background: C.purpleDim, border: `1px solid ${C.purple}`, color: C.purple, fontWeight: '600' }}>
-                  {naam}
-                  <button onClick={() => setLesgevers(prev => prev.filter(x => x !== id))}
-                    style={{ background: 'transparent', border: 'none', color: C.purple, cursor: 'pointer', fontSize: '14px', lineHeight: 1, padding: 0 }}>x</button>
-                </span>
-              );
-            })}
+        {magLesgevers(status) ? (
+          <>
+          {/* Lesgevers */}
+          <label style={{ display: 'block', fontSize: '12px', color: C.textMuted, marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Lesgevers</label>
+          <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+            <select value="" onChange={e => { if (e.target.value) setLesgevers(prev => [...new Set([...prev, e.target.value])]); }}
+              style={{ flex: 1, padding: '8px 10px', background: C.bg, border: `1px solid ${C.borderSoft}`, borderRadius: '6px', color: C.textPrimary, fontSize: '13px' }}>
+              <option value="">— Voeg lesgever toe —</option>
+              {lesgeversLijst.filter(l => !lesgevers.includes(l.id)).map(l => (
+                <option key={l.id} value={l.id}>{l.naam}</option>
+              ))}
+            </select>
+          </div>
+          {lesgevers.length > 0 && (
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '14px' }}>
+              {lesgevers.map(id => {
+                const naam = lesgeversLijst.find(l => l.id === id)?.naam ?? id;
+                return (
+                  <span key={id} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '12px', padding: '3px 10px', borderRadius: '999px', background: C.purpleDim, border: `1px solid ${C.purple}`, color: C.purple, fontWeight: '600' }}>
+                    {naam}
+                    <button onClick={() => setLesgevers(prev => prev.filter(x => x !== id))}
+                      style={{ background: 'transparent', border: 'none', color: C.purple, cursor: 'pointer', fontSize: '14px', lineHeight: 1, padding: 0 }}>x</button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
+          </>
+        ) : (
+          <div style={{ fontSize: '12px', color: C.textMuted, marginBottom: '18px' }}>
+            Geen lesgevers mogelijk bij deze status. Eerder gekoppelde lesgevers worden bij opslaan gewist.
           </div>
         )}
 
