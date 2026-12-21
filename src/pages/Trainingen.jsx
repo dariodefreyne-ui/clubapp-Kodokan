@@ -35,6 +35,7 @@ import GroepKiezer from '../components/trainingen/GroepKiezer';
 import TrainingDetailPanel from '../components/details/TrainingDetailPanel';
 import { DEFAULT_GEEN_TRAINING_MARKERS, DEFAULT_PROVINCIALE_MARKERS, markersUitSettings, markersProvinciaalUitSettings, getClubSettings } from '../services/firestoreService';
 import { bepaalTrainingStatus, TRAINING_STATUS } from '../components/trainingen/trainingStatus';
+import { zonderLesgeversBijUitval } from '../components/trainingen/trainingStatus';
 import { vindLesgever } from '../components/uitbetalingen/uitbetalingHelpers';
 import VolgendeDagWidget from '../components/trainingen/VolgendeDagWidget';
 import TrainingenLijst from '../components/trainingen/TrainingenLijst';
@@ -247,7 +248,7 @@ const [periodeActiefType, setPeriodeActiefType] = useState('alles');
  orderBy('datum', 'asc'),
  );
  const unsub = onSnapshot(q, snap => {
- setTrainingen(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+ setTrainingen(snap.docs.map(d => zonderLesgeversBijUitval({ id: d.id, ...d.data() })));
  });
  return unsub;
  }, [actieveGroep, actieveSeizoen]);
@@ -257,7 +258,7 @@ const [periodeActiefType, setPeriodeActiefType] = useState('alles');
  if (!filterLesgever && !filterDag) { setAlleTrainingen([]); return; }
  const q = query(collection(db, 'trainingen'), where('seizoen', '==', actieveSeizoen), orderBy('datum', 'asc'));
  getDocs(q).then(snap => {
- setAlleTrainingen(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+ setAlleTrainingen(snap.docs.map(d => zonderLesgeversBijUitval({ id: d.id, ...d.data() })));
  });
  }, [filterLesgever, filterDag, actieveSeizoen]);
 
@@ -272,7 +273,7 @@ const [periodeActiefType, setPeriodeActiefType] = useState('alles');
  orderBy('datum', 'asc')
  );
  getDocs(q).then(snap => {
- setProfielGroepTrainingen(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+ setProfielGroepTrainingen(snap.docs.map(d => zonderLesgeversBijUitval({ id: d.id, ...d.data() })));
  });
  }, [profiel?.lesgeverGroepen, actieveSeizoen]);
 
@@ -281,7 +282,10 @@ const [periodeActiefType, setPeriodeActiefType] = useState('alles');
  if (!lesgeverId) { setLesgeverTrainingen([]); return; }
  const q = query(collection(db, 'trainingen'), where('lesgevers', 'array-contains', lesgeverId));
  getDocs(q).then(snap => {
- setLesgeverTrainingen(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+ // Trainingen die niet doorgaan tellen niet als "mijn les".
+ setLesgeverTrainingen(snap.docs
+ .map(d => zonderLesgeversBijUitval({ id: d.id, ...d.data() }))
+ .filter(t => t.lesgevers?.length > 0));
  }).catch(() => setLesgeverTrainingen([]));
  }, [lesgeverId]);
 

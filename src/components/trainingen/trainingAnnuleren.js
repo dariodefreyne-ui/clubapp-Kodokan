@@ -2,7 +2,7 @@
 // Gedeelde annuleerlogica voor trainingen (Firestore-update + push).
 // UI (confirm-dialoog, toast) blijft in de aanroepende component.
 //
-// Schrijft ENKEL status + geannuleerd (+ audit via updateMetAudit).
+// Schrijft status + geannuleerd en wist de lesgevers (+ audit via updateMetAudit).
 // `opmerking` en `trainerNotitie` blijven onaangeroerd (partiële updateDoc).
 // Geen extra reads: de voorwaarden worden gecontroleerd op het meegegeven
 // training-object.
@@ -44,6 +44,7 @@ export async function annuleerTraining(training, { groepNaam } = {}) {
   await updateMetAudit(doc(db, 'trainingen', training.id), {
     status: TRAINING_STATUS.GEANNULEERD,
     geannuleerd: true,
+    lesgevers: [],
   });
 
   // Fire-and-forget, enkel na geslaagde update.

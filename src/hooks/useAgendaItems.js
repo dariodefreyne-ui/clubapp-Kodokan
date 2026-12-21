@@ -10,7 +10,7 @@ import {
   markersProvinciaalUitSettings,
   getClubSettingsCached,
 } from '../services/firestoreService';
-import { TRAINING_STATUS, bepaalTrainingStatus } from '../components/trainingen/trainingStatus';
+import { TRAINING_STATUS, bepaalTrainingStatus, magLesgevers } from '../components/trainingen/trainingStatus';
 import {
   abonneer,
   zorgVoor,
@@ -113,7 +113,7 @@ function bouwTrainingItem(id, t, { groepenMap, geenTrainingMarkers, provincialeM
     samengevoegdMet:     t.samengevoegdMet || null,
     samengevoegdMetNaam,
     opmerking:      t.opmerking || '',
-    extra:          { groepId: t.groepId, lesgevers: t.lesgevers || [] },
+    extra:          { groepId: t.groepId, lesgevers: magLesgevers(status) ? (t.lesgevers || []) : [] },
   };
 }
 

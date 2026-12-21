@@ -77,6 +77,18 @@ export function isDoorgaand(status) {
   return status === TRAINING_STATUS.NORMAAL || status === TRAINING_STATUS.SAMENGEVOEGD;
 }
 
+// Lesgevers horen enkel bij een gewone training. Bij samengevoegd, geannuleerd
+// of geen training mag er niemand gekoppeld of getoond worden.
+export function magLesgevers(status) {
+  return status === TRAINING_STATUS.NORMAAL;
+}
+
+// Verbergt (oude) lesgeverkoppelingen van trainingen die niet doorgaan.
+export function zonderLesgeversBijUitval(training, opties) {
+  if (magLesgevers(bepaalTrainingStatus(training, opties))) return training;
+  return { ...training, lesgevers: [] };
+}
+
 // Detecteert een "samen met ..."-hint in vrije tekst.
 export function heeftSamenvoegHint(tekst) {
   return /\bsamen\b/i.test(String(tekst || ''));

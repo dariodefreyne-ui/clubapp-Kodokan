@@ -281,6 +281,10 @@ async function voerTrainerCheckUit({ slaDagControleOver }) {
     const t = docSnap.data();
     const lesg = Array.isArray(t.lesgevers) ? t.lesgevers : [];
     const opmerking = (t.opmerking || "").toLowerCase();
+    // Geannuleerd, samengevoegd of geen training: nooit in een herinnering.
+    // De extra velden dekken oudere documenten zonder statusveld.
+    if (["geen", "geannuleerd", "samengevoegd"].includes(t.status)) return;
+    if (!t.status && (t.geannuleerd || t.samengevoegdMet)) return;
     if (isGeenTrainingOpmerking(opmerking, geenTrainingMarkers)) return;
     const groepId = t.groepId || "_onbekend";
 

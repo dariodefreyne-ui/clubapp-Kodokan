@@ -20,6 +20,7 @@ import {
   STATUS_EMOJI,
   heeftSamenvoegHint,
   resolveSamenvoegGroep,
+  magLesgevers,
 } from './trainingStatus';
 import { matchTechniek } from '../../utils/techniekMatching';
 
@@ -292,7 +293,7 @@ function ExcelUpload({ groepen, technieken, onClose, onSuccess }) {
             groepId: geselecteerdeGroep,
             datum,
             opmerking: data.opmerking || '',
-            lesgevers: data.lesgevers || [],
+            lesgevers: magLesgevers(status) ? (data.lesgevers || []) : [],
             seizoen: bepaalSeizoen(datum),
             duurMinuten,
             duurOverschreven: false,
@@ -312,7 +313,7 @@ function ExcelUpload({ groepen, technieken, onClose, onSuccess }) {
           await setDoc(trainRef, {
             ...bestaandeData,
             opmerking: data.opmerking || bestaandeData.opmerking || '',
-            lesgevers: nieuweLesgevers,
+            lesgevers: magLesgevers(status) ? nieuweLesgevers : [],
             status,
             samengevoegdMet: samengevoegdMet || null,
             techniekBadges: data.technieken.length > 0
