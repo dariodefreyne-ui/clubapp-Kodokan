@@ -140,9 +140,21 @@ service cloud.firestore {
 
     match /trainingen/{id} {
       allow read: if isIngelogd();
-      allow write: if isTrainer();
+      // Geen nieuwe lesgevers op een training die niet (apart) doorgaat.
+      // Bestaande koppelingen behouden of verwijderen blijft toegestaan.
+      function lesgeversOk() {
+        let d = request.resource.data;
+        return d.get('lesgevers', []).size() == 0
+          || d.get('status', (d.get('geannuleerd', false) == true
+               || d.get('samengevoegdMet', null) != null) ? 'uit' : 'normaal') == 'normaal'
+          || (resource != null
+               && d.get('lesgevers', []).hasOnly(resource.data.get('lesgevers', [])));
+      }
+
+      allow create, update: if isTrainer() && lesgeversOk();
+      allow delete: if isTrainer();
       // Assistent mag zich enkel zelf koppelen: alleen het lesgevers-veld wijzigen.
-      allow update: if isAssistent() &&
+      allow update: if isAssistent() && lesgeversOk() &&
         request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['lesgevers', 'updatedAt', 'updatedBy']);
 
