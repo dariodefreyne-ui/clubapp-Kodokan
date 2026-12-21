@@ -17,6 +17,7 @@ import {
   STATUS_EMOJI,
   bepaalTrainingStatus,
 } from '../trainingen/trainingStatus';
+import { zonderLesgeversBijUitval } from '../trainingen/trainingStatus';
 import DetailModal from './DetailModal';
 
 export default function TrainingDetailPanel({ trainingId, onClose, onLoaded }) {
@@ -64,7 +65,7 @@ export default function TrainingDetailPanel({ trainingId, onClose, onLoaded }) {
           const techSnap = await getDocs(collection(db, 'trainingen', trainingId, 'technieken'));
           if (!actief) return;
           setTechnieken(techSnap.docs.map(d => ({ id: d.id, ...d.data() })));
-          const ids = data.lesgevers || [];
+          const ids = zonderLesgeversBijUitval(data).lesgevers || [];
           const namen = ids
             .map(id => alleLesgeversCtx.find(l => l.id === id)?.naam || id)
             .filter(Boolean);
